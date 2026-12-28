@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "226421323497",
+    "project_id": "campusfind-68a83",
+    "storage_bucket": "campusfind-68a83.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:226421323497:android:b19b6afe4bb86631482278",
+        "android_client_info": {
+          "package_name": "edu.campusfind.campusfind_app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCELDi6ZkC3tc4elVZePHgG4x6eMw62kLc"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

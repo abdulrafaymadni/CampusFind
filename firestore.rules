@@ -1,0 +1,61 @@
+rules_version = '2';
+service cloud.firestore {
+ match /databases/{database}/documents {
+  // Preserve pre-existing temporary access outside the CampusFind collections.
+  match /{collection}/{doc=**} {
+   allow read, write: if !(collection in ['cfReports','cfClaims','cfReportMail','cfClaimMail'])
+     && request.time < timestamp.date(2027, 1, 23);
+  }
+  function signed(){return request.auth != null;}
+  function me(){return request.auth.uid;}
+  function report(id){return get(/databases/$(database)/documents/cfReports/$(id)).data;}
+  function nextReport(id){return getAfter(/databases/$(database)/documents/cfReports/$(id)).data;}
+  function claim(id){return get(/databases/$(database)/documents/cfClaims/$(id)).data;}
+  function nextClaim(id){return getAfter(/databases/$(database)/documents/cfClaims/$(id)).data;}
+  function validMail(){return request.resource.data.keys().hasOnly(['email']) && request.resource.data.email == request.auth.token.email;}
+  function short(v){return v is string && v.size()>0 && v.size()<=90;}
+  match /cfReports/{id} {
+   allow read: if signed();
+   allow create: if signed() && valid(request.resource.data);
+   function valid(d){
+    return d.keys().hasOnly(['id','owner','time','title','kind','category','description','question','place','photo','status','winner'])
+     && d.id==id && id.matches('[A-Za-z0-9]{20}') && d.owner==me() && d.status=='Open' && d.winner==''
+     && d.time is int && short(d.title) && short(d.place) && short(d.question)
+     && d.description is string && d.description.size()<=320 && d.photo is string && d.photo.size()<=640000
+     && d.kind in ['Lost','Found'] && d.category in ['Electronics','Cards','Bags','Books','Keys','Clothing','Other']
+     && existsAfter(/databases/$(database)/documents/cfReportMail/$(id));
+   }
+   allow update: if signed() && resource.data.owner==me() && transition(resource.data,request.resource.data);
+   function transition(a,b){
+    return b.diff(a).affectedKeys().hasOnly(['status','winner']) &&
+     ((a.status=='Open' && b.status=='Matched' && b.winner!=me()
+       && nextClaim(id+'_'+b.winner).status=='Approved' && nextClaim(id+'_'+b.winner).by==b.winner)
+     || (a.status=='Matched' && b.status=='Returned' && b.winner==a.winner));
+   }
+  }
+  match /cfClaims/{id}{
+   allow read: if signed() && (resource.data.owner==me() || resource.data.by==me());
+   allow create: if signed() && valid(request.resource.data);
+   function valid(d){
+    return d.keys().hasOnly(['id','by','owner','report','status','answer'])
+      && id==d.id && id==d.report+'_'+me() && d.by==me() && d.owner!=me()
+      && d.owner==report(d.report).owner && report(d.report).status=='Open'
+      && d.status=='Waiting' && d.answer is string && d.answer.size()>0 && d.answer.size()<=300
+      && existsAfter(/databases/$(database)/documents/cfClaimMail/$(id));
+   }
+   allow update: if signed() && resource.data.owner==me() && resource.data.status=='Waiting'
+    && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
+    && report(resource.data.report).status=='Open'
+    && (request.resource.data.status=='Rejected' || (request.resource.data.status=='Approved'
+    && nextReport(resource.data.report).winner==resource.data.by));
+  }
+  match /cfReportMail/{id}{
+   allow create: if signed() && validMail() && nextReport(id).owner==me();
+   allow get: if signed() && report(id).status=='Matched' && report(id).winner==me();
+  }
+  match /cfClaimMail/{id}{
+   allow create: if signed() && validMail() && nextClaim(id).by==me();
+   allow get: if signed() && claim(id).owner==me() && claim(id).status=='Approved' && report(claim(id).report).status=='Matched';
+  }
+ }
+}
